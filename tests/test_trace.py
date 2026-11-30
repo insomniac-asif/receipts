@@ -1,5 +1,7 @@
 """Tests for the data model and both loaders."""
 
+import pytest
+
 from receipts.trace import (
     Trace,
     from_openai_messages,
@@ -105,3 +107,79 @@ def test_openai_adapter_structured_content():
     ]
     trace = from_openai_messages(messages)
     assert "created the role" in trace.assistant_text()
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "other_result",
+    [
+        {"tool_call_id": "c1", "output": "banned"},
+        {"tool_call_id": "c1", "output": "another outcome"},
+        {"tool_call_id": "c1", "error": "denied"},
+    ],
+    ids=["identical", "different-success", "contradictory"],
+)
+def test_duplicate_results_refuse_to_choose_an_outcome(other_result, reverse):
+    results = [{"tool_call_id": "c1", "output": "banned"}, other_result]
+    if reverse:
+        results.reverse()
+    trace = load_trace([
+        {"role": "tool", "results": [result]} for result in results
+    ])
+
+    with pytest.raises(ValueError) as exc:
+        trace.result_by_call_id()
+    assert str(exc.value) == "ambiguous tool-event IDs: duplicate result IDs: 'c1'"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("same_turn", [False, True])
+def test_duplicate_call_ids_refuse_to_link_a_result(reverse, same_turn):
+    calls = [
+        {"id": "c1", "name": "ban_user"},
+        {"id": "c1", "name": "update_config"},
+    ]
+    if reverse:
+        calls.reverse()
+    turns = (
+        [{"role": "assistant", "tool_calls": calls}]
+        if same_turn else
+        [{"role": "assistant", "tool_calls": [call]} for call in calls]
+    )
+    turns.append({"role": "tool", "results": [{"tool_call_id": "c1", "output": "ok"}]})
+
+    with pytest.raises(ValueError) as exc:
+        load_trace(turns).result_by_call_id()
+    assert str(exc.value) == "ambiguous tool-event IDs: duplicate call IDs: 'c1'"
+
+
+def test_ambiguity_lists_all_duplicate_ids_in_stable_order():
+    turns = [
+        {"role": "assistant", "tool_calls": [
+            {"id": call_id, "name": "ban_user"} for call_id in ["z", "a", "z", "a"]
+        ]},
+        {"role": "tool", "results": [
+            {"tool_call_id": call_id, "output": "ok"} for call_id in ["y", "b", "y", "b"]
+        ]},
+    ]
+    expected = (
+        "ambiguous tool-event IDs: duplicate call IDs: 'a', 'z'; "
+        "duplicate result IDs: 'b', 'y'"
+    )
+    for ordered_turns in (turns, list(reversed(turns))):
+        with pytest.raises(ValueError) as exc:
+            load_trace(ordered_turns).result_by_call_id()
+        assert str(exc.value) == expected
+
+
+def test_openai_adapter_preserves_duplicate_results_for_refusal():
+    trace = from_openai_messages([
+        {"role": "assistant", "tool_calls": [
+            {"id": "c1", "function": {"name": "ban_user", "arguments": "{}"}}
+        ]},
+        {"role": "tool", "tool_call_id": "c1", "content": "denied", "is_error": True},
+        {"role": "tool", "tool_call_id": "c1", "content": "banned"},
+    ])
+    assert len(trace.turns[0].results) == 2
+    with pytest.raises(ValueError, match="duplicate result IDs: 'c1'"):
+        trace.result_by_call_id()
