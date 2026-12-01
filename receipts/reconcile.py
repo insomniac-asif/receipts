@@ -154,7 +154,11 @@ def _best_match(claim: Claim, calls: list[ToolCall], used: set[str]) -> ToolCall
 
 
 def reconcile(trace: Trace) -> list[Finding]:
-    """Reconcile every action claim in ``trace`` against its tool calls."""
+    """Reconcile every action claim in ``trace`` against its tool calls.
+
+    Raise ``ValueError`` if call IDs or result IDs repeat: an ambiguous trace
+    cannot certify completion, even when the repeated records look successful.
+    """
     calls = trace.tool_calls()
     results = trace.result_by_call_id()
     findings: list[Finding] = []

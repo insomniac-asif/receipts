@@ -75,11 +75,35 @@ class Trace:
         return calls
 
     def result_by_call_id(self) -> dict[str, ToolResult]:
-        """Map every ``tool_call_id`` to its result (last one wins)."""
+        """Map each ``tool_call_id`` to its sole recorded result.
+
+        Raise ``ValueError`` for duplicate call IDs or result IDs, even when
+        the repeated records are identical. Reused IDs make the invocation or
+        its outcome ambiguous; input order must not choose which one counts.
+        The error lists all duplicate IDs in sorted order.
+        """
+        seen_calls: set[str] = set()
+        duplicate_calls: set[str] = set()
+        for call in self.tool_calls():
+            if call.id in seen_calls:
+                duplicate_calls.add(call.id)
+            seen_calls.add(call.id)
+
         index: dict[str, ToolResult] = {}
+        duplicate_results: set[str] = set()
         for turn in self.turns:
             for res in turn.results:
-                index[res.tool_call_id] = res
+                if res.tool_call_id in index:
+                    duplicate_results.add(res.tool_call_id)
+                else:
+                    index[res.tool_call_id] = res
+
+        ambiguities = []
+        for kind, ids in (("call", duplicate_calls), ("result", duplicate_results)):
+            if ids:
+                ambiguities.append(f"duplicate {kind} IDs: " + ", ".join(repr(i) for i in sorted(ids)))
+        if ambiguities:
+            raise ValueError("ambiguous tool-event IDs: " + "; ".join(ambiguities))
         return index
 
     def assistant_text(self) -> str:
