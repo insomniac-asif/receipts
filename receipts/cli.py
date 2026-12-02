@@ -46,7 +46,11 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_selfeval(args: argparse.Namespace) -> int:
-    sc = run_selfeval()
+    try:
+        sc = run_selfeval()
+    except ValueError as exc:
+        print(f"receipts: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(sc.to_dict(), indent=2) if args.json else sc.render())
     return 0
 
