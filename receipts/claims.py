@@ -93,7 +93,8 @@ _OBJECT_STOP: frozenset[str] = _LEADING_STOP | frozenset(
      "successfully", "then", "so", "as", "well", "also"}
 )
 
-_WORD_RE = re.compile(r"[a-z0-9']+")
+# Keep both apostrophe styles so contracted negation remains a single token.
+_WORD_RE = re.compile(r"[a-z0-9'\u2019]+")
 _SENT_SPLIT_RE = re.compile(r"[.!?\n]+|\s+(?:and then|then|also)\s+|[,;]\s+")
 
 
@@ -161,7 +162,7 @@ def extract_claims(text: str) -> list[Claim]:
                 continue
 
             window = tokens[max(0, i - 3) : i]
-            if any(w in _BLOCKERS for w in window):
+            if any(w in _BLOCKERS or w.endswith(("n't", "n\u2019t")) for w in window):
                 i += span
                 continue
             if window and window[-1] in _IMMEDIATE_BLOCKERS:
