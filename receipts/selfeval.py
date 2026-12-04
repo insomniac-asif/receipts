@@ -130,6 +130,9 @@ def load_gold(paths: list[str] | None = None) -> list[tuple[dict, list[GoldClaim
 
 def evaluate(dataset: list[tuple[dict, list[GoldClaim]]]) -> Scorecard:
     """Score ``reconcile`` against the gold dataset."""
+    if not dataset:
+        raise ValueError("self-evaluation dataset is empty")
+
     sc = Scorecard()
     for trace_dict, gold in dataset:
         trace = load_trace(trace_dict)

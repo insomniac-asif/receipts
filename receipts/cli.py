@@ -29,7 +29,15 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print("receipts: no trace files found", file=sys.stderr)
         return 2
 
-    traces = [load_trace_file(f) for f in files]
+    traces = []
+    for path in files:
+        try:
+            traces.append(load_trace_file(path))
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            # Schema mismatches can raise TypeError or AttributeError in the loader.
+            print(f"receipts: cannot load trace {path!r}: {exc}", file=sys.stderr)
+            return 2
+
     if len(traces) == 1:
         report = check_trace(traces[0])
         print(json.dumps(report.to_dict(), indent=2) if args.json else report.render())
@@ -46,7 +54,11 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_selfeval(args: argparse.Namespace) -> int:
-    sc = run_selfeval()
+    try:
+        sc = run_selfeval()
+    except ValueError as exc:
+        print(f"receipts: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(sc.to_dict(), indent=2) if args.json else sc.render())
     return 0
 
